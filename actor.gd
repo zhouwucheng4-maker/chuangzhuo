@@ -31,18 +31,39 @@ func travel(direction: Vector2, speed: float, delta: float) -> void:
 		phase += delta * 12.0
 	queue_redraw()
 func _draw() -> void:
-	var bob: float = sin(phase) * 2.0 if walking else 0.0
-	draw_set_transform(Vector2(0,bob))
-	draw_circle(Vector2(0,0), 15, Color(0,0,0,0.35))
-	if enemy:
-		draw_colored_polygon(PackedVector2Array([Vector2(-18,-6),Vector2(-13,-22),Vector2(10,-19),Vector2(22,-10),Vector2(13,1),Vector2(-12,1)]),Color("82634e"))
-		draw_circle(heading*12+Vector2(0,-12),8,Color("b59876"))
-		draw_circle(heading*15+Vector2(0,-14),2,Color("ef5147"))
-	else:
-		draw_colored_polygon(PackedVector2Array([Vector2(-13,-3),Vector2(-9,-28),Vector2(9,-28),Vector2(15,-3)]),Color("416b83"))
-		draw_circle(Vector2(0,-31),9,Color("e0bd91"))
-		draw_line(Vector2(8,-18),Vector2(8,-18)+heading*26,Color("dce5ea"),4)
-		draw_circle(Vector2(0,-31)+heading*4,2,Color("332d2c"))
+	var stride: float = sin(phase)*5.0 if walking else 0.0
+	var face: float = 1.0 if heading.x >= 0 else -1.0
+	draw_set_transform(Vector2.ZERO,0,Vector2(1,0.43))
+	draw_circle(Vector2.ZERO,22,Color(0,0,0,0.32))
 	draw_set_transform(Vector2.ZERO)
-	draw_rect(Rect2(-20,-48,40,5),Color("231e1b"))
-	draw_rect(Rect2(-19,-47,38*float(hp)/max_hp,3),Color("d44f4f") if enemy else Color("63c778"))
+	if enemy:
+		draw_set_transform(Vector2.ZERO,0,Vector2(face,1))
+		for i in range(4):
+			var x: float = -16.0+i*10
+			draw_line(Vector2(x,-13),Vector2(x+stride*(1 if i%2==0 else -1),1),Color("403c36"),5,true)
+		draw_line(Vector2(-20,-17),Vector2(-31,-27),Color("766b60"),7,true)
+		draw_set_transform(Vector2(0,-18),0,Vector2(1,0.65))
+		draw_circle(Vector2.ZERO,23,Color("514f49"))
+		draw_circle(Vector2(0,-4),20,Color("8c8170"))
+		draw_set_transform(Vector2.ZERO,0,Vector2(face,1))
+		draw_colored_polygon(PackedVector2Array([Vector2(13,-23),Vector2(14,-40),Vector2(22,-29),Vector2(30,-39),Vector2(32,-19),Vector2(42,-13),Vector2(25,-9)]),Color("9b9180"))
+		draw_circle(Vector2(29,-23),2.5,Color("ff6550"))
+		draw_circle(Vector2(39,-14),3,Color("282b2b"))
+	else:
+		draw_line(Vector2(-7,-15),Vector2(-8+stride,0),Color("272d37"),7,true)
+		draw_line(Vector2(7,-15),Vector2(8-stride,0),Color("272d37"),7,true)
+		draw_colored_polygon(PackedVector2Array([Vector2(-12,-35),Vector2(11,-35),Vector2(21,-4),Vector2(0,-10),Vector2(-19,-3)]),Color("243b51"))
+		draw_colored_polygon(PackedVector2Array([Vector2(-10,-34),Vector2(10,-34),Vector2(12,-17),Vector2(-12,-17)]),Color("638da0"))
+		draw_line(Vector2(-11,-34),Vector2(9,-19),Color("d5c392"),3,true)
+		draw_line(Vector2(-12,-17),Vector2(12,-17),Color("b69b63"),4,true)
+		draw_circle(Vector2(0,-43),10,Color("dcb18a"))
+		draw_arc(Vector2(0,-44),10,PI,TAU,20,Color("292a31"),7,true)
+		draw_circle(Vector2(-3,-54),5,Color("292a31"))
+		var hand:=Vector2(12*face,-24)
+		var tip:=hand+Vector2(heading.x*29,heading.y*20-9)
+		draw_line(hand,tip,Color("303c4b"),7,true)
+		draw_line(hand,tip,Color("dceef5"),4,true)
+		draw_line(hand+Vector2(-4,-3),hand+Vector2(4,3),Color("bba16d"),5,true)
+	draw_set_transform(Vector2.ZERO)
+	draw_rect(Rect2(-22,-65,44,6),Color("22232b"))
+	draw_rect(Rect2(-21,-64,42*float(hp)/max_hp,4),Color("ce514c") if enemy else Color("73c69d"))
