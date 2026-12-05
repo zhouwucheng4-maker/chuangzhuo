@@ -288,6 +288,7 @@ func _physics_process(delta: float) -> void:
 	if active():
 		var d:=stick+Vector2(float(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT))-float(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)),float(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN))-float(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP)))
 		hero.travel(d.limit_length(),160,delta)
+		if hero.position.distance_to(Vector2(260,183))<65 and message_time<=0: tell("引路长老：点击普攻交谈")
 	else: hero.travel(Vector2.ZERO,0,delta)
 	for i in range(mobs.size()):
 		var m=mobs[i]
@@ -309,6 +310,7 @@ func _physics_process(delta: float) -> void:
 				m.state="attack"
 				if m.attack_wait<=0:
 					m.attack_wait=1.2
+					m.swing=0.24
 					hero.hp=maxi(0,hero.hp-8)
 					floating.append({"pos":hero.position+Vector2(0,-58),"text":"-8","life":0.8,"color":Color("ff796a")})
 					hero.queue_redraw()
@@ -357,6 +359,10 @@ func ray(a: Vector2,b: Vector2,mask: int) -> Dictionary:
 func clear_line(a: Vector2,b: Vector2) -> bool:
 	return ray(a,b,2).is_empty()
 func basic() -> void:
+	if active() and hero.position.distance_to(Vector2(260,183))<65:
+		var tips:=["引路长老：前往东边原野，击败五头妖狼。","引路长老：收集三枚妖兽内丹，可换取回春丹。","引路长老：继续历练十头妖狼，磨炼剑术。","引路长老：试炼已成，自由修行吧。"]
+		tell(tips[quest])
+		return
 	if dead:
 		if inventory.visible: return
 		bolts.clear()
@@ -366,6 +372,7 @@ func basic() -> void:
 		refresh()
 		return
 	if not active() or cd>0: return
+	hero.swing=0.24
 	cd=0.6
 	sound("hit")
 	var target = null
@@ -382,6 +389,7 @@ func basic() -> void:
 	flashes.append({"pos":hero.position+hero.heading*25,"life":0.18})
 func skill() -> void:
 	if not active() or skill_cd>0: return
+	hero.swing=0.24
 	skill_cd=5.0
 	sound("skill")
 	bolts.append({"pos":hero.position,"dir":hero.heading,"left":160.0,"damage":roundi((15+(5 if equipped else 0))*2.33)})
