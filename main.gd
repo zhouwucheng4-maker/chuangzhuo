@@ -666,45 +666,45 @@ func draw_terrain() -> void:
 	terrain.draw_rect(Rect2(Vector2.ZERO,SIZE),Color("344d36"))
 	for x in range(0,1800,48):
 		for y in range(0,1100,48):
-			if (x*17+y*13)%7<3: terrain.draw_rectRect2(x,y,48,48),Color("404e3b"))
-	terrain.draw_rectRect2(0,215,1800,85),Color("847352"))
+			if (x*17+y*13)%7<3: terrain.draw_rect(Rect2(x,y,48,48),Color("404e3b"))
+	terrain.draw_rect(Rect2(0,215,1800,85),Color("847352"))
 	for i in range(0,1800,34):
-		terrain.draw_lineVector2(i,220),Vector2(i+20,294),Color("938362"),1)
+		terrain.draw_line(Vector2(i,220),Vector2(i+20,294),Color("938362"),1)
 	for s in scenery:
 		var p:Vector2=s[0]
 		var k:int=s[1]
 		var n:float=s[2]
 		if k==0:
 			for j in range(3):
-				terrain.draw_linep+Vector2(j*3,0),p+Vector2(j*4-4,-8*n),Color("66864b"),2,true)
+				terrain.draw_line(p+Vector2(j*3,0),p+Vector2(j*4-4,-8*n),Color("66864b"),2,true)
 		elif k==1:
-			terrain.draw_circlep,3*n,Color("a4a45b"))
+			terrain.draw_circle(p,3*n,Color("a4a45b"))
 		elif k==2:
-			terrain.draw_circlep,5*n,Color("59674d"))
+			terrain.draw_circle(p,5*n,Color("59674d"))
 		else:
-			terrain.draw_linep,p+Vector2(5,-3)*n,Color("89916b"),2)
+			terrain.draw_line(p,p+Vector2(5,-3)*n,Color("89916b"),2)
 	# Village courtyard and guide, decorative objects outside the main path.
-	terrain.draw_rectRect2(28,70,282,132),Color("766d54"))
+	terrain.draw_rect(Rect2(28,70,282,132),Color("766d54"))
 	for x in range(32,310,30):
 		for y in range(74,200,22):
-			terrain.draw_rectRect2(x,y,27,19),Color("8c8267"))
+			terrain.draw_rect(Rect2(x,y,27,19),Color("8c8267"))
 	for x in [65,190]:
-		terrain.draw_rectRect2(x,95,94,62),Color("594936"))
-		terrain.draw_colored_polygonPackedVector2Array([Vector2(x-12,103),Vector2(x+47,59),Vector2(x+106,103),Vector2(x+47,121)]),Color("354e52"))
-		terrain.draw_rectRect2(x+36,122,24,35),Color("302c24"))
+		terrain.draw_rect(Rect2(x,95,94,62),Color("594936"))
+		terrain.draw_colored_polygon(PackedVector2Array([Vector2(x-12,103),Vector2(x+47,59),Vector2(x+106,103),Vector2(x+47,121)]),Color("354e52"))
+		terrain.draw_rect(Rect2(x+36,122,24,35),Color("302c24"))
 	var guide:=Vector2(260,183)
-	terrain.draw_circleguide,12,Color("d1b77c"))
-	terrain.draw_rectRect2(guide+Vector2(-8,9),Vector2(16,24)),Color("78628c"))
-	terrain.draw_stringThemeDB.fallback_font,guide+Vector2(-46,-16),"引路长老",HORIZONTAL_ALIGNMENT_LEFT,-1,16,Color("f5dba2"))
+	terrain.draw_circle(guide,12,Color("d1b77c"))
+	terrain.draw_rect(Rect2(guide+Vector2(-8,9),Vector2(16,24)),Color("78628c"))
+	terrain.draw_string(ThemeDB.fallback_font,guide+Vector2(-46,-16),"引路长老",HORIZONTAL_ALIGNMENT_LEFT,-1,16,Color("f5dba2"))
 	for r in obstacles:
 		if r.position.x<0 or r.position.y<0 or r.position.x>=SIZE.x or r.position.y>=SIZE.y: continue
-		terrain.draw_rectr,Color("293f30"))
+		terrain.draw_rect(r,Color("293f30"))
 		for x in range(int(r.position.x)+15,int(r.end.x),36):
 			for y in range(int(r.position.y)+15,int(r.end.y),34):
 				var p:=Vector2(x,y)
-				terrain.draw_linep,p-Vector2(0,36),Color("574736"),9,true)
-				terrain.draw_circlep-Vector2(0,32),24,Color("233e31"))
-				terrain.draw_circlep-Vector2(4,40),19,Color("426347"))
+				terrain.draw_line(p,p-Vector2(0,36),Color("574736"),9,true)
+				terrain.draw_circle(p-Vector2(0,32),24,Color("233e31"))
+				terrain.draw_circle(p-Vector2(4,40),19,Color("426347"))
 	terrain.draw_rect(Rect2(1370,770,390,290),Color("30343b"))
 	for i in range(18):
 		var p:=Vector2(1390+i*20,790+sin(i*1.3)*35)
