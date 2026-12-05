@@ -5,6 +5,8 @@ var heading := Vector2.DOWN
 var walking := false
 var phase := 0.0
 var swing := 0.0
+var rank := 0
+var hit_flash := 0.0
 var enemy := false
 var home := Vector2.ZERO
 var attack_wait := 0.0
@@ -16,7 +18,7 @@ func setup(is_enemy: bool) -> void:
 	hp = max_hp
 	motion_mode = CharacterBody2D.MOTION_MODE_FLOATING
 	collision_layer = 4 if enemy else 1
-	collision_mask = 2
+	collision_mask = 2 | (1 | 4)
 	var shape := CollisionShape2D.new()
 	var circle := CircleShape2D.new()
 	circle.radius = 12.0
@@ -31,6 +33,8 @@ func travel(direction: Vector2, speed: float, delta: float) -> void:
 	if walking:
 		phase += delta * 12.0
 	swing=maxf(0,swing-delta)
+	hit_flash=maxf(0,hit_flash-delta)
+	modulate=Color(1.5,0.75,0.75) if hit_flash>0 else Color.WHITE
 	queue_redraw()
 func _draw() -> void:
 	var stride: float = sin(phase)*5.0 if walking else 0.0
@@ -43,6 +47,9 @@ func _draw() -> void:
 	draw_circle(Vector2.ZERO,22,Color(0,0,0,0.32))
 	draw_set_transform(Vector2.ZERO)
 	if enemy:
+		var aura: Color = Color("e9b969") if rank==1 else Color("d25c50")
+		if rank>0: draw_arc(Vector2(0,-4),29 if rank==2 else 22,0,TAU,40,aura,3,true)
+		if rank>0: draw_string(ThemeDB.fallback_font,Vector2(-32,-74),"妖狼王" if rank==2 else "精英妖狼",HORIZONTAL_ALIGNMENT_LEFT,-1,14,aura)
 		draw_set_transform(Vector2.ZERO,0,Vector2(face,1))
 		for i in range(4):
 			var x: float = -16.0+i*10
