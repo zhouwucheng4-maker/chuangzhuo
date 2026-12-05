@@ -12,6 +12,11 @@ var bag: Dictionary = {"pill":3}
 var obstacles: Array[Rect2] = []
 var bolts: Array = []
 var flashes: Array = []
+var floating: Array = []
+var scenery: Array = []
+var joystick: Control
+var audio: AudioStreamPlayer
+var tones: Dictionary = {}
 var cd := 0.0
 var skill_cd := 0.0
 var autosave := 0.0
@@ -70,6 +75,18 @@ func _ready() -> void:
 	camera.limit_bottom=int(SIZE.y)
 	camera.position_smoothing_enabled=true
 	hero.add_child(camera)
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=38291
+	for i in range(760):
+		var p:=Vector2(rng.randf_range(20,1780),rng.randf_range(20,1080))
+		if p.y>205 and p.y<310: continue
+		scenery.append([p,rng.randi_range(0,3),rng.randf_range(0.7,1.4)])
+	camera.zoom=Vector2(1.12,1.12)
+	audio=AudioStreamPlayer.new()
+	add_child(audio)
+	tones["hit"]=make_tone(145,0.12)
+	tones["skill"]=make_tone(460,0.24)
+	tones["loot"]=make_tone(720,0.12)
 	make_ui()
 	load_game()
 	for i in range(homes.size()):
@@ -83,6 +100,26 @@ func spawn(i: int) -> void:
 	m.spawn_index=i
 	world.add_child(m)
 	mobs[i]=m
+func make_tone(hz: float, duration: float) -> AudioStreamWAV:
+	var wav:=AudioStreamWAV.new()
+	wav.format=AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate=22050
+	var samples:=PackedByteArray()
+	var count:=int(duration*22050)
+	samples.resize(count*2)
+	for i in range(count):
+		var t:=float(i)/22050.0
+		var envelope:=1.0-float(i)/count
+		var sample:=int(sin(TAU*hz*t)*envelope*6500)
+		samples.encode_s16(i*2,sample)
+	wav.data=samples
+	return wav
+func sound(key: String) -> void:
+	audio.stream=tones[key]
+	audio.play()
+func realm() -> String:
+	var names:=["凡人","引灵","凝脉","筑基","灵海","化星"]
+	return names[mini(int((level-1)/3),names.size()-1)]
 func make_button(text: String, pos: Vector2, size: Vector2, action: Callable) -> Button:
 	var b := Button.new()
 	b.text=text
@@ -90,6 +127,13 @@ func make_button(text: String, pos: Vector2, size: Vector2, action: Callable) ->
 	b.size=size
 	b.focus_mode=Control.FOCUS_NONE
 	b.add_theme_font_size_override("font_size",20)
+	for state in ["normal","pressed","hover"]:
+		var style:=StyleBoxFlat.new()
+		style.bg_color=Color("384c56") if state!="pressed" else Color("887448")
+		style.border_color=Color("c3a46b")
+		style.set_border_width_all(2)
+		style.set_corner_radius_all(24 if pos.y>300 else 8)
+		b.add_theme_stylebox_override(state,style)
 	b.pressed.connect(func(): pending.append(action))
 	touch_buttons.append([b,action])
 	ui.add_child(b)
@@ -101,6 +145,10 @@ func make_ui() -> void:
 	hud.position=Vector2(16,10)
 	hud.add_theme_font_size_override("font_size",18)
 	ui.add_child(hud)
+	hud.add_theme_color_override("font_color",Color("f1deb5"))
+	hud.add_theme_color_override("font_shadow_color",Color("111b19"))
+	hud.add_theme_constant_override("shadow_offset_x",2)
+	hud.add_theme_constant_override("shadow_offset_y",2)
 	notice=Label.new()
 	notice.position=Vector2(250,95)
 	notice.size=Vector2(460,60)
@@ -113,8 +161,18 @@ func make_ui() -> void:
 	make_button("剑气",Vector2(690,370),Vector2(112,75),skill)
 	make_button("拾取",Vector2(818,335),Vector2(120,75),pickup)
 	make_button("回春丹",Vector2(690,452),Vector2(112,68),use_pill)
+	joystick=Control.new()
+	joystick.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	joystick.position=Vector2(112,410)
+	joystick.draw.connect(func():
+		joystick.draw_circle(Vector2.ZERO,54,Color(0.05,0.1,0.12,0.55))
+		joystick.draw_arc(Vector2.ZERO,54,0,TAU,48,Color("b6a278"),2,true)
+		joystick.draw_circle(stick*38,23,Color("8c9e9b"))
+		joystick.draw_circle(stick*38,23,Color("e4d2a2"),false,2)
+	)
+	ui.add_child(joystick)
 	var hint := Label.new()
-	hint.text="左下拖动移动 / WASD    空格攻击 · Q剑气 · F拾取 · B背包"
+	hint.text="左侧摇杆移动  ·  靠近妖狼攻击  ·  村口安全区域"
 	hint.position=Vector2(12,510)
 	ui.add_child(hint)
 	inventory=PanelContainer.new()
@@ -153,7 +211,7 @@ func tell(t: String) -> void:
 	message_time=2.8
 func refresh() -> void:
 	var tasks=["初试锋芒：击杀5头妖狼","妖兽之谜：收集3枚内丹","踏上征途：再击杀10头妖狼","原野试炼完成：自由探索"]
-	hud.text="星空证道  |  荒古原野\n生命 %d/%d  Lv.%d  击杀 %d\n%s" % [hero.hp,hero.max_hp,level,kills,tasks[quest]]
+	hud.text="星空证道  |  %s\n生命 %d/%d  Lv.%d  %s  经验 %d/%d\n%s" % ["青石村" if hero.position.x<320 else "荒古原野",hero.hp,hero.max_hp,level,realm(),xp,level*50,tasks[quest]]
 	inventory_text.text="背包  %d/20 格" % used_slots()
 	var slots: Array[String]=[]
 	for key in ITEMS:
@@ -221,6 +279,7 @@ func active() -> bool:
 func _physics_process(delta: float) -> void:
 	for action in pending: action.call()
 	pending.clear()
+	joystick.queue_redraw()
 	last_pickup=maxf(0,last_pickup-delta)
 	cd=maxf(0,cd-delta)
 	skill_cd=maxf(0,skill_cd-delta)
@@ -244,13 +303,14 @@ func _physics_process(delta: float) -> void:
 			m.state="return"
 			if m.position.distance_to(m.home)>8: d=m.position.direction_to(m.home)
 			else: m.state="idle"
-		elif dist<=160 and clear_line(m.position,hero.position):
+		elif hero.position.x>=320 and dist<=160 and clear_line(m.position,hero.position):
 			m.state="chase"
 			if dist<=36:
 				m.state="attack"
 				if m.attack_wait<=0:
 					m.attack_wait=1.2
 					hero.hp=maxi(0,hero.hp-8)
+					floating.append({"pos":hero.position+Vector2(0,-58),"text":"-8","life":0.8,"color":Color("ff796a")})
 					hero.queue_redraw()
 					if hero.hp==0:
 						dead=true
@@ -282,6 +342,10 @@ func _physics_process(delta: float) -> void:
 	for i in range(flashes.size()-1,-1,-1):
 		flashes[i].life-=delta
 		if flashes[i].life<=0: flashes.remove_at(i)
+	for i in range(floating.size()-1,-1,-1):
+		floating[i].life-=delta
+		floating[i].pos.y-=delta*32
+		if floating[i].life<=0: floating.remove_at(i)
 	autosave+=delta
 	if autosave>=60:
 		autosave=0
@@ -303,6 +367,7 @@ func basic() -> void:
 		return
 	if not active() or cd>0: return
 	cd=0.6
+	sound("hit")
 	var target = null
 	var best:=49.0
 	for m in mobs:
@@ -318,9 +383,13 @@ func basic() -> void:
 func skill() -> void:
 	if not active() or skill_cd>0: return
 	skill_cd=5.0
+	sound("skill")
 	bolts.append({"pos":hero.position,"dir":hero.heading,"left":160.0,"damage":roundi((15+(5 if equipped else 0))*2.33)})
 func hurt(m, amount: int) -> void:
 	if not is_instance_valid(m) or m.hp<=0: return
+	var critical:=randf()<0.12
+	if critical: amount=roundi(amount*1.6)
+	floating.append({"pos":m.position+Vector2(0,-60),"text":("暴击 " if critical else "")+str(amount),"life":0.8,"color":Color("ffd375") if critical else Color("fff0d0")})
 	m.hp=maxi(0,m.hp-amount)
 	m.queue_redraw()
 	if m.hp>0: return
@@ -339,7 +408,7 @@ func hurt(m, amount: int) -> void:
 	if xp>=level*50:
 		xp-=level*50
 		level+=1
-		tell("恭喜！等级提升至%d级" % level)
+		tell("修为提升：%s · %d级" % [realm(),level])
 	check_quest()
 	refresh()
 func pickup() -> void:
@@ -353,6 +422,7 @@ func pickup() -> void:
 			tell("背包空间不足")
 			continue
 		g.n-=n
+		sound("loot")
 		tell("获得：%s ×%d" % [ITEMS[g.key][0],n])
 		if g.n==0: ground.remove_at(i)
 	check_quest()
@@ -469,17 +539,56 @@ func load_game() -> void:
 				ground.append({"key":g.key,"n":int(g.n),"pos":Vector2(float(g.x),float(g.y))})
 	if dead: tell("你已陨落。再次点击普攻可重返村口。")
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO,SIZE),Color("3a4939"))
+	draw_rect(Rect2(Vector2.ZERO,SIZE),Color("344d36"))
 	for x in range(0,1800,48):
 		for y in range(0,1100,48):
 			if (x*17+y*13)%7<3: draw_rect(Rect2(x,y,48,48),Color("404e3b"))
-	draw_rect(Rect2(0,215,1800,85),Color("74684d"))
+	draw_rect(Rect2(0,215,1800,85),Color("847352"))
+	for i in range(0,1800,34):
+		draw_line(Vector2(i,220),Vector2(i+20,294),Color("938362"),1)
+	for s in scenery:
+		var p:Vector2=s[0]
+		var k:int=s[1]
+		var n:float=s[2]
+		if k==0:
+			for j in range(3):
+				draw_line(p+Vector2(j*3,0),p+Vector2(j*4-4,-8*n),Color("66864b"),2,true)
+		elif k==1:
+			draw_circle(p,3*n,Color("a4a45b"))
+		elif k==2:
+			draw_circle(p,5*n,Color("59674d"))
+		else:
+			draw_line(p,p+Vector2(5,-3)*n,Color("89916b"),2)
+	# Village courtyard and guide, decorative objects outside the main path.
+	draw_rect(Rect2(28,70,282,132),Color("766d54"))
+	for x in range(32,310,30):
+		for y in range(74,200,22):
+			draw_rect(Rect2(x,y,27,19),Color("8c8267"))
+	for x in [65,190]:
+		draw_rect(Rect2(x,95,94,62),Color("594936"))
+		draw_colored_polygon(PackedVector2Array([Vector2(x-12,103),Vector2(x+47,59),Vector2(x+106,103),Vector2(x+47,121)]),Color("354e52"))
+		draw_rect(Rect2(x+36,122,24,35),Color("302c24"))
+	var guide:=Vector2(260,183)
+	draw_circle(guide,12,Color("d1b77c"))
+	draw_rect(Rect2(guide+Vector2(-8,9),Vector2(16,24)),Color("78628c"))
+	draw_string(ThemeDB.fallback_font,guide+Vector2(-46,-16),"引路长老",HORIZONTAL_ALIGNMENT_LEFT,-1,16,Color("f5dba2"))
 	for r in obstacles:
-		draw_rect(r,Color("4c4943"))
-		draw_rect(r.grow(-4),Color("777368"),false,3)
+		if r.position.x<0 or r.position.y<0 or r.position.x>=SIZE.x or r.position.y>=SIZE.y: continue
+		draw_rect(r,Color("293f30"))
+		for x in range(int(r.position.x)+15,int(r.end.x),36):
+			for y in range(int(r.position.y)+15,int(r.end.y),34):
+				var p:=Vector2(x,y)
+				draw_line(p,p-Vector2(0,36),Color("574736"),9,true)
+				draw_circle(p-Vector2(0,32),24,Color("233e31"))
+				draw_circle(p-Vector2(4,40),19,Color("426347"))
 	for g in ground:
 		var color:=Color("d9c46e") if g.key=="stone" else Color("83c8de") if g.key=="core" else Color("ce91ff")
+		if g.key=="sword": draw_line(g.pos,g.pos-Vector2(0,46),Color(color,0.55),7)
 		draw_circle(g.pos,6,color)
 		draw_circle(g.pos,10,Color(color,0.45),false,2)
-	for b in bolts: draw_line(b.pos-b.dir*16,b.pos+b.dir*12,Color("84e2ff"),5)
-	for f in flashes: draw_arc(f.pos,23,0,TAU,18,Color("f1ddaa"),3)
+	for b in bolts:
+		draw_line(b.pos-b.dir*26,b.pos+b.dir*16,Color(0.3,0.8,1,0.25),16,true)
+		draw_line(b.pos-b.dir*16,b.pos+b.dir*12,Color("b4efff"),5,true)
+	for f in flashes: draw_arc(f.pos,23+(0.18-f.life)*65,0,TAU,24,Color("f1ddaa"),4,true)
+	for f in floating:
+		draw_string(ThemeDB.fallback_font,f.pos,f.text,HORIZONTAL_ALIGNMENT_LEFT,-1,19,Color(f.color,f.life/0.8))
