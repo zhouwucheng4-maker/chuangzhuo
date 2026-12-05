@@ -9,9 +9,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
       - name: Install SDK and Godot
         run: |
+          test -d "$ANDROID_HOME"
           sdkmanager 'platform-tools' 'platforms;android-35' 'build-tools;35.0.0'
           curl -fL -o godot.zip https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
           unzip -q godot.zip -d /tmp/godot
