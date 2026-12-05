@@ -2,7 +2,7 @@ extends Node2D
 const Actor = preload("res://actor.gd")
 const SAVE = "user://starpath.json"
 const SIZE = Vector2(1800,1100)
-const ITEMS = {"stone":["灵石",999],"core":["妖兽内丹",99],"sword":["破损铁剑",1],"pill":["回春丹",99]}
+const ITEMS = {"stone":["灵石",999],"core":["妖兽内丹",99],"sword":["破损铁剑",1],"pill":["回春丹",99],"green":["青锋剑",1],"blue":["玄铁剑",1],"purple":["紫霄剑",1],"orange":["赤阳剑",1],"red":["星陨剑",1]}
 var hero
 var mobs: Array = []
 var spawn_times: Array = []
@@ -25,6 +25,18 @@ var xp := 0
 var level := 1
 var quest := 0
 var equipped := false
+var weapon_rank := 0
+var enhancement := 0
+var boss_kills := 0
+var auto_attack := false
+var skill_button: Button
+var auto_button: Button
+var forge_button: Button
+var quality_button: Button
+var breakthrough_button: Button
+var music: AudioStreamPlayer
+const QUALITIES = ["白","绿","蓝","紫","橙","红"]
+const WEAPONS = ["破损铁剑","青锋剑","玄铁剑","紫霄剑","赤阳剑","星陨剑"]
 var quest_kill_base := 0
 var last_pickup := 0.0
 var equipment_button: Button
@@ -43,13 +55,18 @@ var close_button: Button
 var message_time := 0.0
 var dead := false
 var world: Node2D
+var terrain: Node2D
 var ui: CanvasLayer
 func _ready() -> void:
+	terrain=Node2D.new()
+	add_child(terrain)
+	terrain.draw.connect(draw_terrain)
 	world = Node2D.new()
 	world.y_sort_enabled = true
 	add_child(world)
 	for i in range(10):
 		homes.append(Vector2(430+(i%5)*270,260+int(i/5)*460))
+		if i==9: homes[i]=Vector2(1550,890)
 		mobs.append(null)
 		spawn_times.append(0.0)
 	for r in [Rect2(0,-32,1800,32),Rect2(0,1100,1800,32),Rect2(-32,0,32,1100),Rect2(1800,0,32,1100),Rect2(620,420,170,90),Rect2(1150,550,150,115),Rect2(300,680,100,125)]:
@@ -87,6 +104,11 @@ func _ready() -> void:
 	tones["hit"]=make_tone(145,0.12)
 	tones["skill"]=make_tone(460,0.24)
 	tones["loot"]=make_tone(720,0.12)
+	music=AudioStreamPlayer.new()
+	add_child(music)
+	music.volume_db=-24
+	music.stream=make_music()
+	music.play()
 	make_ui()
 	load_game()
 	for i in range(homes.size()):
@@ -98,8 +120,35 @@ func spawn(i: int) -> void:
 	m.position=homes[i]
 	m.home=homes[i]
 	m.spawn_index=i
+	m.rank=2 if i==9 else (1 if i==4 or i==8 else 0)
+	m.max_hp=280 if m.rank==2 else (125 if m.rank==1 else 60)
+	m.hp=m.max_hp
 	world.add_child(m)
 	mobs[i]=m
+func make_music() -> AudioStreamWAV:
+	var wav:=AudioStreamWAV.new()
+	wav.format=AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate=22050
+	var count:=22050*8
+	var samples:=PackedByteArray()
+	samples.resize(count*2)
+	var notes: Array[float]=[130.81,164.81,196.0,261.63,196.0,164.81,146.83,196.0]
+	for i in range(count):
+		var t:=float(i)/22050.0
+		var note:float=notes[int(t)%8]
+		var env:=sin(PI*fmod(t,1.0))
+		var value:=int((sin(TAU*note*t)*env+0.3*sin(TAU*65.406*t))*2600)
+		samples.encode_s16(i*2,value)
+	wav.data=samples
+	wav.loop_mode=AudioStreamWAV.LOOP_FORWARD
+	wav.loop_end=count
+	return wav
+func attack_power() -> int:
+	return 15+(5+weapon_rank*8 if equipped else 0)+enhancement*3+mini(level-1,100)*2
+func weapon_key(rank: int) -> String:
+	return ["sword","green","blue","purple","orange","red"][rank]
+func quality_color(rank: int) -> Color:
+	return Color(["e1e1df","80df8a","76bbff","c08afc","ffb454","ff6259"][rank])
 func make_tone(hz: float, duration: float) -> AudioStreamWAV:
 	var wav:=AudioStreamWAV.new()
 	wav.format=AudioStreamWAV.FORMAT_16_BITS
@@ -158,9 +207,11 @@ func make_ui() -> void:
 	make_button("背包",Vector2(852,12),Vector2(96,48),toggle_bag)
 	save_button=make_button("存档",Vector2(744,12),Vector2(96,48),save_game)
 	make_button("普攻",Vector2(818,426),Vector2(120,94),basic)
-	make_button("剑气",Vector2(690,370),Vector2(112,75),skill)
+	skill_button=make_button("剑气",Vector2(690,370),Vector2(112,75),skill)
 	make_button("拾取",Vector2(818,335),Vector2(120,75),pickup)
 	make_button("回春丹",Vector2(690,452),Vector2(112,68),use_pill)
+	auto_button=make_button("自动：关",Vector2(690,290),Vector2(112,60),toggle_auto)
+	make_button("修炼",Vector2(636,12),Vector2(96,48),cultivate)
 	joystick=Control.new()
 	joystick.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	joystick.position=Vector2(112,410)
@@ -194,6 +245,9 @@ func make_ui() -> void:
 	equipment_button=Button.new()
 	equipment_button.pressed.connect(func(): pending.append(toggle_equipment))
 	v.add_child(equipment_button)
+	forge_button=Button.new()
+	forge_button.pressed.connect(func(): pending.append(forge))
+	v.add_child(forge_button)
 	var close:=Button.new()
 	close.text="关闭背包"
 	close.pressed.connect(func(): pending.append(toggle_bag))
@@ -201,6 +255,34 @@ func make_ui() -> void:
 	v.add_child(close)
 	ui.add_child(inventory)
 	inventory.hide()
+func toggle_auto() -> void:
+	auto_attack=not auto_attack
+	auto_button.text="自动：开" if auto_attack else "自动：关"
+func cultivate() -> void:
+	if not active(): return
+	if int(bag.get("stone",0))<10:
+		tell("修炼需要10枚灵石")
+		return
+	bag.stone-=10
+	gain_xp(25)
+	tell("炼化灵石，修为提升25")
+	refresh()
+func forge() -> void:
+	if not equipped or enhancement>=10 or dead: return
+	var cost:=20*(enhancement+1)
+	if int(bag.get("stone",0))<cost: return
+	bag.stone-=cost
+	enhancement+=1
+	tell("武器强化成功 +%d" % enhancement)
+	refresh()
+	save_game(false)
+func gain_xp(amount: int) -> void:
+	xp+=amount
+	while xp>=level*50 and level<9999:
+		xp-=level*50
+		level+=1
+		hero.hp=hero.max_hp
+		tell("突破：%s · %d级" % [realm(),level])
 func toggle_bag() -> void:
 	inventory.visible=not inventory.visible
 	stick=Vector2.ZERO
@@ -210,7 +292,7 @@ func tell(t: String) -> void:
 	notice.text=t
 	message_time=2.8
 func refresh() -> void:
-	var tasks=["初试锋芒：击杀5头妖狼","妖兽之谜：收集3枚内丹","踏上征途：再击杀10头妖狼","原野试炼完成：自由探索"]
+	var tasks=["初试锋芒：击杀5头妖狼","妖兽之谜：收集3枚内丹","踏上征途：再击杀10头妖狼","洞窟试炼：挑战妖狼王（已击杀%d）" % boss_kills]
 	hud.text="星空证道  |  %s\n生命 %d/%d  Lv.%d  %s  经验 %d/%d\n%s" % ["青石村" if hero.position.x<320 else "荒古原野",hero.hp,hero.max_hp,level,realm(),xp,level*50,tasks[quest]]
 	inventory_text.text="背包  %d/20 格" % used_slots()
 	var slots: Array[String]=[]
@@ -223,8 +305,13 @@ func refresh() -> void:
 	for i in range(20):
 		var slot:=inventory_grid.get_child(i) as Label
 		slot.text=slots[i] if i<slots.size() else "·"
-	equipment_button.text="卸下铁剑（攻击+5）" if equipped else "装备铁剑（攻击+5）"
-	equipment_button.disabled=dead or (not equipped and int(bag.get("sword",0))==0)
+		slot.modulate=Color.WHITE
+		for j in range(6):
+			if slot.text.begins_with(WEAPONS[j]): slot.modulate=quality_color(j)
+	equipment_button.text="换装/卸下："+(WEAPONS[weapon_rank]+"+"+str(enhancement) if equipped else "自动装备最佳武器")
+	equipment_button.disabled=dead
+	forge_button.text="强化武器 +%d（%d灵石）" % [enhancement,20*(enhancement+1)]
+	forge_button.disabled=dead or not equipped or enhancement>=10 or int(bag.get("stone",0))<20*(enhancement+1)
 func used_slots() -> int:
 	var n:=0
 	for key in bag:
@@ -242,6 +329,9 @@ func _input(e: InputEvent) -> void:
 		if e.pressed:
 			if inventory.visible and equipment_button.get_global_rect().has_point(e.position):
 				pending.append(toggle_equipment)
+				return
+			if inventory.visible and forge_button.get_global_rect().has_point(e.position):
+				pending.append(forge)
 				return
 			if inventory.visible and close_button.get_global_rect().has_point(e.position):
 				pending.append(toggle_bag)
@@ -283,6 +373,12 @@ func _physics_process(delta: float) -> void:
 	last_pickup=maxf(0,last_pickup-delta)
 	cd=maxf(0,cd-delta)
 	skill_cd=maxf(0,skill_cd-delta)
+	skill_button.text="剑气 %.1f" % skill_cd if skill_cd>0 else "剑气"
+	if auto_attack and active() and cd<=0 and hero.position.x>=320:
+		for m in mobs:
+			if is_instance_valid(m) and hero.position.distance_to(m.position)<65:
+				basic()
+				break
 	message_time-=delta
 	if message_time<=0 and not dead: notice.text=""
 	if active():
@@ -306,13 +402,14 @@ func _physics_process(delta: float) -> void:
 			else: m.state="idle"
 		elif hero.position.x>=320 and dist<=160 and clear_line(m.position,hero.position):
 			m.state="chase"
-			if dist<=36:
+			if dist<=43:
 				m.state="attack"
 				if m.attack_wait<=0:
 					m.attack_wait=1.2
 					m.swing=0.24
-					hero.hp=maxi(0,hero.hp-8)
-					floating.append({"pos":hero.position+Vector2(0,-58),"text":"-8","life":0.8,"color":Color("ff796a")})
+					var damage:int=8+int(m.rank)*5
+					hero.hp=maxi(0,hero.hp-damage)
+					floating.append({"pos":hero.position+Vector2(0,-58),"text":"-"+str(damage),"life":0.8,"color":Color("ff796a")})
 					hero.queue_redraw()
 					if hero.hp==0:
 						dead=true
@@ -328,7 +425,7 @@ func _physics_process(delta: float) -> void:
 			var side:Vector2=d.rotated(PI/2)
 			if not clear_line(m.position,m.position+side*24): side=-side
 			d=side
-		m.travel(d,90,delta)
+		m.travel(d,75 if m.rank==2 else 90,delta)
 	for i in range(bolts.size()-1,-1,-1):
 		var b:Dictionary=bolts[i]
 		var old:Vector2=b.pos
@@ -376,7 +473,7 @@ func basic() -> void:
 	cd=0.6
 	sound("hit")
 	var target = null
-	var best:=49.0
+	var best:=65.0
 	for m in mobs:
 		if is_instance_valid(m):
 			var dist:float=hero.position.distance_to(m.position)
@@ -385,38 +482,44 @@ func basic() -> void:
 				target=m
 	if target!=null:
 		hero.heading=hero.position.direction_to(target.position)
-		hurt(target,15+(5 if equipped else 0))
+		hurt(target,attack_power())
 	flashes.append({"pos":hero.position+hero.heading*25,"life":0.18})
 func skill() -> void:
 	if not active() or skill_cd>0: return
 	hero.swing=0.24
 	skill_cd=5.0
 	sound("skill")
-	bolts.append({"pos":hero.position,"dir":hero.heading,"left":160.0,"damage":roundi((15+(5 if equipped else 0))*2.33)})
+	var nearest:float=180.0
+	for m in mobs:
+		if is_instance_valid(m) and hero.position.distance_to(m.position)<nearest and clear_line(hero.position,m.position):
+			nearest=hero.position.distance_to(m.position)
+			hero.heading=hero.position.direction_to(m.position)
+	bolts.append({"pos":hero.position,"dir":hero.heading,"left":160.0,"damage":roundi(attack_power()*2.33)})
 func hurt(m, amount: int) -> void:
 	if not is_instance_valid(m) or m.hp<=0: return
 	var critical:=randf()<0.12
 	if critical: amount=roundi(amount*1.6)
 	floating.append({"pos":m.position+Vector2(0,-60),"text":("暴击 " if critical else "")+str(amount),"life":0.8,"color":Color("ffd375") if critical else Color("fff0d0")})
 	m.hp=maxi(0,m.hp-amount)
+	m.hit_flash=0.17
 	m.queue_redraw()
 	if m.hp>0: return
 	var index:int=m.spawn_index
 	mobs[index]=null
 	spawn_times[index]=15.0
-	ground.append({"key":"stone","n":randi_range(1,5),"pos":m.position})
+	ground.append({"key":"stone","n":randi_range(1,5)*(1+int(m.rank)*3),"pos":m.position})
 	if randf()<0.3: ground.append({"key":"core","n":1,"pos":m.position+Vector2(14,0)})
 	if randf()<0.20: ground.append({"key":"pill","n":1,"pos":m.position})
-	if randf()<0.05:
-		ground.append({"key":"sword","n":1,"pos":m.position+Vector2(-14,0)})
-		tell("稀有宝物现世：破损铁剑")
+	if randf()<(1.0 if m.rank==2 else (0.5 if m.rank==1 else 0.12)):
+		var roll:=randf()
+		var q:=0 if roll<0.45 else (1 if roll<0.72 else (2 if roll<0.88 else (3 if roll<0.96 else (4 if roll<0.995 else 5))))
+		q=mini(5,q+int(m.rank))
+		ground.append({"key":weapon_key(q),"n":1,"pos":m.position+Vector2(-14,0)})
+		tell("宝物现世："+WEAPONS[q])
 	m.queue_free()
 	kills+=1
-	xp+=10
-	if xp>=level*50:
-		xp-=level*50
-		level+=1
-		tell("修为提升：%s · %d级" % [realm(),level])
+	if m.rank==2: boss_kills+=1
+	gain_xp(10*(1+int(m.rank)*4))
 	check_quest()
 	refresh()
 func pickup() -> void:
@@ -459,20 +562,30 @@ func use_pill() -> void:
 	tell("使用回春丹，恢复%d点生命" % restored)
 func toggle_equipment() -> void:
 	if dead: return
-	if equipped:
-		if add_item("sword",1)!=1:
-			tell("背包空间不足，无法卸下")
+	var best: int=-1
+	for i in range(5,-1,-1):
+		if int(bag.get(weapon_key(i),0))>0:
+			best=i
+			break
+	if equipped and best<=weapon_rank:
+		if add_item(weapon_key(weapon_rank),1)!=1:
+			tell("背包空间不足")
 			return
 		equipped=false
-	else:
-		if int(bag.get("sword",0))<1: return
-		bag.sword-=1
+		enhancement=0
+	elif best>=0:
+		if equipped and add_item(weapon_key(weapon_rank),1)!=1:
+			tell("背包空间不足")
+			return
+		bag[weapon_key(best)]-=1
+		weapon_rank=best
+		enhancement=0
 		equipped=true
 	refresh()
 func save_game(show: bool=true) -> void:
 	var rows:Array=[]
 	for g in ground: rows.append({"key":g.key,"n":g.n,"x":g.pos.x,"y":g.pos.y})
-	var data={"v":1,"x":hero.position.x,"y":hero.position.y,"hp":hero.hp,"bag":bag,"kills":kills,"xp":xp,"level":level,"quest":quest,"quest_kill_base":quest_kill_base,"equipped":equipped,"cd":cd,"skill_cd":skill_cd,"ground":rows,"spawns":spawn_times}
+	var data={"v":1,"x":hero.position.x,"y":hero.position.y,"hp":hero.hp,"bag":bag,"kills":kills,"xp":xp,"level":level,"quest":quest,"quest_kill_base":quest_kill_base,"equipped":equipped,"weapon_rank":weapon_rank,"enhancement":enhancement,"boss_kills":boss_kills,"cd":cd,"skill_cd":skill_cd,"ground":rows,"spawns":spawn_times}
 	var f:=FileAccess.open(SAVE+".tmp",FileAccess.WRITE)
 	if f==null:
 		if show: tell("存档失败")
@@ -537,6 +650,9 @@ func load_game() -> void:
 	quest=clampi(int(d.get("quest",0)),0,3)
 	quest_kill_base=clampi(int(d.get("quest_kill_base",kills)),0,kills)
 	equipped=d.get("equipped",false)==true
+	weapon_rank=clampi(int(d.get("weapon_rank",0)),0,5)
+	enhancement=clampi(int(d.get("enhancement",0)),0,10)
+	boss_kills=maxi(0,int(d.get("boss_kills",0)))
 	cd=clampf(float(d.get("cd",0)),0,0.6)
 	skill_cd=clampf(float(d.get("skill_cd",0)),0,5)
 	if d.get("spawns") is Array and d.spawns.size()==10:
@@ -546,52 +662,61 @@ func load_game() -> void:
 			if g is Dictionary and ITEMS.has(g.get("key")) and int(g.get("n",0))>0:
 				ground.append({"key":g.key,"n":int(g.n),"pos":Vector2(float(g.x),float(g.y))})
 	if dead: tell("你已陨落。再次点击普攻可重返村口。")
-func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO,SIZE),Color("344d36"))
+func draw_terrain() -> void:
+	terrain.draw_rect(Rect2(Vector2.ZERO,SIZE),Color("344d36"))
 	for x in range(0,1800,48):
 		for y in range(0,1100,48):
-			if (x*17+y*13)%7<3: draw_rect(Rect2(x,y,48,48),Color("404e3b"))
-	draw_rect(Rect2(0,215,1800,85),Color("847352"))
+			if (x*17+y*13)%7<3: terrain.draw_rectRect2(x,y,48,48),Color("404e3b"))
+	terrain.draw_rectRect2(0,215,1800,85),Color("847352"))
 	for i in range(0,1800,34):
-		draw_line(Vector2(i,220),Vector2(i+20,294),Color("938362"),1)
+		terrain.draw_lineVector2(i,220),Vector2(i+20,294),Color("938362"),1)
 	for s in scenery:
 		var p:Vector2=s[0]
 		var k:int=s[1]
 		var n:float=s[2]
 		if k==0:
 			for j in range(3):
-				draw_line(p+Vector2(j*3,0),p+Vector2(j*4-4,-8*n),Color("66864b"),2,true)
+				terrain.draw_linep+Vector2(j*3,0),p+Vector2(j*4-4,-8*n),Color("66864b"),2,true)
 		elif k==1:
-			draw_circle(p,3*n,Color("a4a45b"))
+			terrain.draw_circlep,3*n,Color("a4a45b"))
 		elif k==2:
-			draw_circle(p,5*n,Color("59674d"))
+			terrain.draw_circlep,5*n,Color("59674d"))
 		else:
-			draw_line(p,p+Vector2(5,-3)*n,Color("89916b"),2)
+			terrain.draw_linep,p+Vector2(5,-3)*n,Color("89916b"),2)
 	# Village courtyard and guide, decorative objects outside the main path.
-	draw_rect(Rect2(28,70,282,132),Color("766d54"))
+	terrain.draw_rectRect2(28,70,282,132),Color("766d54"))
 	for x in range(32,310,30):
 		for y in range(74,200,22):
-			draw_rect(Rect2(x,y,27,19),Color("8c8267"))
+			terrain.draw_rectRect2(x,y,27,19),Color("8c8267"))
 	for x in [65,190]:
-		draw_rect(Rect2(x,95,94,62),Color("594936"))
-		draw_colored_polygon(PackedVector2Array([Vector2(x-12,103),Vector2(x+47,59),Vector2(x+106,103),Vector2(x+47,121)]),Color("354e52"))
-		draw_rect(Rect2(x+36,122,24,35),Color("302c24"))
+		terrain.draw_rectRect2(x,95,94,62),Color("594936"))
+		terrain.draw_colored_polygonPackedVector2Array([Vector2(x-12,103),Vector2(x+47,59),Vector2(x+106,103),Vector2(x+47,121)]),Color("354e52"))
+		terrain.draw_rectRect2(x+36,122,24,35),Color("302c24"))
 	var guide:=Vector2(260,183)
-	draw_circle(guide,12,Color("d1b77c"))
-	draw_rect(Rect2(guide+Vector2(-8,9),Vector2(16,24)),Color("78628c"))
-	draw_string(ThemeDB.fallback_font,guide+Vector2(-46,-16),"引路长老",HORIZONTAL_ALIGNMENT_LEFT,-1,16,Color("f5dba2"))
+	terrain.draw_circleguide,12,Color("d1b77c"))
+	terrain.draw_rectRect2(guide+Vector2(-8,9),Vector2(16,24)),Color("78628c"))
+	terrain.draw_stringThemeDB.fallback_font,guide+Vector2(-46,-16),"引路长老",HORIZONTAL_ALIGNMENT_LEFT,-1,16,Color("f5dba2"))
 	for r in obstacles:
 		if r.position.x<0 or r.position.y<0 or r.position.x>=SIZE.x or r.position.y>=SIZE.y: continue
-		draw_rect(r,Color("293f30"))
+		terrain.draw_rectr,Color("293f30"))
 		for x in range(int(r.position.x)+15,int(r.end.x),36):
 			for y in range(int(r.position.y)+15,int(r.end.y),34):
 				var p:=Vector2(x,y)
-				draw_line(p,p-Vector2(0,36),Color("574736"),9,true)
-				draw_circle(p-Vector2(0,32),24,Color("233e31"))
-				draw_circle(p-Vector2(4,40),19,Color("426347"))
+				terrain.draw_linep,p-Vector2(0,36),Color("574736"),9,true)
+				terrain.draw_circlep-Vector2(0,32),24,Color("233e31"))
+				terrain.draw_circlep-Vector2(4,40),19,Color("426347"))
+	terrain.draw_rect(Rect2(1370,770,390,290),Color("30343b"))
+	for i in range(18):
+		var p:=Vector2(1390+i*20,790+sin(i*1.3)*35)
+		terrain.draw_colored_polygon(PackedVector2Array([p,p+Vector2(-15,85),p+Vector2(18,64)]),Color("55515a"))
+	terrain.draw_string(ThemeDB.fallback_font,Vector2(1450,790),"妖兽洞窟 · 狼王",HORIZONTAL_ALIGNMENT_LEFT,-1,20,Color("e0b48c"))
+func _draw() -> void:
 	for g in ground:
 		var color:=Color("d9c46e") if g.key=="stone" else Color("83c8de") if g.key=="core" else Color("ce91ff")
-		if g.key=="sword": draw_line(g.pos,g.pos-Vector2(0,46),Color(color,0.55),7)
+		for j in range(6):
+			if g.key==weapon_key(j):
+				color=quality_color(j)
+				draw_line(g.pos,g.pos-Vector2(0,46),Color(color,0.55),7)
 		draw_circle(g.pos,6,color)
 		draw_circle(g.pos,10,Color(color,0.45),false,2)
 	for b in bolts:
