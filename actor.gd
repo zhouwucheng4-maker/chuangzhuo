@@ -4,6 +4,7 @@ var max_hp: int = 100
 var heading := Vector2.DOWN
 var walking := false
 var phase := 0.0
+var swing := 0.0
 var enemy := false
 var home := Vector2.ZERO
 var attack_wait := 0.0
@@ -29,10 +30,15 @@ func travel(direction: Vector2, speed: float, delta: float) -> void:
 	walking = get_position_delta().length_squared() > 0.01
 	if walking:
 		phase += delta * 12.0
+	swing=maxf(0,swing-delta)
 	queue_redraw()
 func _draw() -> void:
 	var stride: float = sin(phase)*5.0 if walking else 0.0
-	var face: float = 1.0 if heading.x >= 0 else -1.0
+	var direction:=Vector2.from_angle(roundf(heading.angle()/(PI/4))*(PI/4))
+	var face: float = 1.0 if direction.x >= 0 else -1.0
+	var back:=direction.y < -0.5
+	var side:=absf(direction.x)>0.5
+	var lunge:=sin(swing/0.24*PI)*8.0
 	draw_set_transform(Vector2.ZERO,0,Vector2(1,0.43))
 	draw_circle(Vector2.ZERO,22,Color(0,0,0,0.32))
 	draw_set_transform(Vector2.ZERO)
@@ -56,11 +62,15 @@ func _draw() -> void:
 		draw_colored_polygon(PackedVector2Array([Vector2(-10,-34),Vector2(10,-34),Vector2(12,-17),Vector2(-12,-17)]),Color("638da0"))
 		draw_line(Vector2(-11,-34),Vector2(9,-19),Color("d5c392"),3,true)
 		draw_line(Vector2(-12,-17),Vector2(12,-17),Color("b69b63"),4,true)
-		draw_circle(Vector2(0,-43),10,Color("dcb18a"))
+		draw_circle(Vector2(direction.x*3,-43),10,Color("292a31") if back else Color("dcb18a"))
+		if not back:
+			draw_circle(Vector2(direction.x*5-3,-43),1.5,Color("302824"))
+			if not side: draw_circle(Vector2(3,-43),1.5,Color("302824"))
 		draw_arc(Vector2(0,-44),10,PI,TAU,20,Color("292a31"),7,true)
 		draw_circle(Vector2(-3,-54),5,Color("292a31"))
 		var hand:=Vector2(12*face,-24)
-		var tip:=hand+Vector2(heading.x*29,heading.y*20-9)
+		var tip:=hand+Vector2(direction.x*(29+lunge),direction.y*(20+lunge)-9)
+		if swing>0: draw_arc(hand,32,direction.angle()-0.9,direction.angle()+0.9,18,Color(0.8,0.9,1,0.55),4,true)
 		draw_line(hand,tip,Color("303c4b"),7,true)
 		draw_line(hand,tip,Color("dceef5"),4,true)
 		draw_line(hand+Vector2(-4,-3),hand+Vector2(4,3),Color("bba16d"),5,true)
